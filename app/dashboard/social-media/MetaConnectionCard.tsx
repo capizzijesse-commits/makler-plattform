@@ -277,8 +277,7 @@ export default function MetaConnectionCard() {
           (
             connection
           ) =>
-            connection.provider ===
-            "meta"
+            connection.provider === "meta" && connection.status !== "revoked"
         ),
       [
         connections,
@@ -322,6 +321,23 @@ export default function MetaConnectionCard() {
     metaConnections.length >
     0;
 
+
+  async function disconnect(id: string) {
+    if (!window.confirm("Diesen Kanal in Inserat AI trennen?")) return;
+    setError(null);
+    try {
+      const response = await fetch("/api/social-connections/meta/disconnect", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ connectionId: id }),
+      });
+      if (!response.ok) throw new Error("disconnect");
+      await loadConnections();
+      window.dispatchEvent(new Event("meta-connections-changed"));
+    } catch {
+      setError("Der Kanal konnte nicht getrennt werden. Warte auf laufende Veröffentlichungen und versuche es erneut.");
+    }
+  }
 
   async function connectMeta() {
 
@@ -534,7 +550,7 @@ export default function MetaConnectionCard() {
           >
             {facebookConnections.length > 0
               ? `${facebookConnections.length} Facebook-Seite(n) erkannt`
-              : "Später automatisch Beiträge auf verbundenen Facebook-Seiten veröffentlichen."}
+              : "Wähle im Facebook-Dialog die Seite, die du verbinden möchtest."}
           </p>
         </div>
 
@@ -575,7 +591,7 @@ export default function MetaConnectionCard() {
           >
             {instagramConnections.length > 0
               ? `${instagramConnections.length} Instagram-Business-Konto/Konten erkannt`
-              : "Später Posts und Reels über den verbundenen Instagram-Business-Account veröffentlichen."}
+              : "Verbinde dein Instagram-Professional-Konto über die zugehörige Facebook-Seite."}
           </p>
         </div>
       </div>
@@ -667,8 +683,7 @@ export default function MetaConnectionCard() {
               <p
                 className="mt-1 text-sm text-slate-400"
               >
-                Automatisches Publishing bleibt bis
-                zum separaten Publishing-Test deaktiviert.
+                Für Instagram wird ein Professional-Konto benötigt, das mit einer Facebook-Seite verbunden ist.
               </p>
             </div>
 
@@ -691,13 +706,11 @@ export default function MetaConnectionCard() {
                   : "Status aktualisieren"}
               </button>
 
-              {!isConnected && (
+              {(["Facebook", "Instagram"] as const).map(channel => (
                 <button
+                  key={channel}
                   type="button"
-                  onClick={
-                    () =>
-                      void connectMeta()
-                  }
+                  onClick={() => void connectMeta()}
                   disabled={
                     connecting
                   }
@@ -705,29 +718,26 @@ export default function MetaConnectionCard() {
                 >
                   {connecting
                     ? "Meta wird geöffnet..."
-                    : "Mit Meta verbinden"}
+                    : `${channel} verbinden`}
                 </button>
-              )}
+              ))}
             </div>
           </div>
         )}
 
 
-        <div
-          className="mt-5 grid gap-2 border-t border-white/10 pt-5 text-xs text-slate-500 sm:grid-cols-3"
-        >
-          <span>
-            ✓ OAuth vorbereitet
-          </span>
-
-          <span>
-            ✓ Tokens verschlüsselt
-          </span>
-
-          <span>
-            ○ Publishing noch deaktiviert
-          </span>
-        </div>
+        {metaConnections.length > 0 && (
+          <ul className="mt-5 space-y-2 border-t border-white/10 pt-4">
+            {metaConnections.map(connection => (
+              <li key={connection.id} className="flex items-center justify-between gap-3 text-sm text-slate-200">
+                <span>{connection.channel === "facebook_page" ? "Facebook" : "Instagram"} · {connectionLabel(connection)}</span>
+                <button type="button" onClick={() => void disconnect(connection.id)} className="underline">
+                  Trennen
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
     </section>
   );

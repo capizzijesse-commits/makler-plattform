@@ -58,6 +58,7 @@ export function getSocialPublishTriggerGates() {
 
 export async function runSocialPublishTrigger(
   input: {
+    onlyJob?: { id: string; userId: string };
     execute:
       SocialPublishExecutor;
 
@@ -165,6 +166,7 @@ export async function runSocialPublishTrigger(
   const result =
     await runSocialPublishWorker({
       workerId,
+      onlyJob: input.onlyJob,
 
       execute:
         input.execute,

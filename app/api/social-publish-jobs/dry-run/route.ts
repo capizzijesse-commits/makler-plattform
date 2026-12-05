@@ -1,4 +1,5 @@
-﻿import {
+﻿import { findMetaListingImage } from "@/lib/social-integrations/meta-listing-image.server";
+import {
   NextRequest,
   NextResponse,
 } from "next/server";
@@ -605,11 +606,25 @@ export async function POST(
       null;
 
 
-  if (
-    connection.provider ===
-      "meta" &&
-    connection.channel ===
-      "instagram_business"
+  const requestedImage = Array.isArray(body.mediaPayload) && body.mediaPayload.length === 1 &&
+    isRecord(body.mediaPayload[0]) && body.mediaPayload[0].type === "image";
+  if (connection.provider === "meta" &&
+      (connection.channel === "facebook_page" || (connection.channel === "instagram_business" && requestedImage))) {
+    channelImplemented = true;
+    credentialSubjectId = connection.channel === "facebook_page"
+      ? connection.externalAccountId : connection.externalParentId;
+    if (credentialSubjectId) {
+      credentialPresent = await hasSocialOAuthCredential({
+        userId: user.id, provider: "meta", externalSubjectId: credentialSubjectId, environment,
+      });
+    }
+    const listingId = textValue(body.listingId);
+    const imageId = textValue(body.imageId);
+    mediaValid = Boolean(requestedImage && listingId && imageId &&
+      await findMetaListingImage(user.id, listingId, imageId));
+    mediaReason = mediaValid ? null : "META_LISTING_IMAGE_REQUIRED";
+  } else if (
+    connection.provider === "meta" && connection.channel === "instagram_business"
   ) {
 
     channelImplemented =
@@ -649,43 +664,6 @@ export async function POST(
 
     mediaReason =
       media.reason;
-  }
-  else if (
-    connection.provider ===
-      "meta" &&
-    connection.channel ===
-      "facebook_page"
-  ) {
-
-    /*
-     * Meta ist als Provider verdrahtet,
-     * Facebook Publishing aber noch nicht.
-     */
-    channelImplemented =
-      false;
-
-    credentialSubjectId =
-      connection.externalAccountId;
-
-    credentialPresent =
-      await hasSocialOAuthCredential({
-        userId:
-          user.id,
-
-        provider:
-          "meta",
-
-        externalSubjectId:
-          connection.externalAccountId,
-
-        environment,
-      });
-
-    mediaValid =
-      false;
-
-    mediaReason =
-      "FACEBOOK_PUBLISH_NOT_IMPLEMENTED";
   }
   else if (
     connection.provider ===

@@ -7,7 +7,7 @@ export type EnabledSocialPublishTarget = {
     "linkedin";
 
   channel:
-    "instagram_business" |
+    "instagram_business" | "facebook_page" |
     "linkedin";
 };
 
@@ -45,6 +45,10 @@ export function isLinkedInPublishingEnabled():
 }
 
 
+export function isMetaImagePublishingEnabled(): boolean {
+  return isMetaPublishingEnabled() && enabled("META_IMAGE_PUBLISHING_ENABLED");
+}
+
 export function enabledSocialPublishTargets():
   EnabledSocialPublishTarget[] {
 
@@ -78,6 +82,10 @@ export function enabledSocialPublishTargets():
     });
   }
 
+
+  if (isMetaImagePublishingEnabled()) {
+    targets.push({ provider: "meta", channel: "facebook_page" });
+  }
 
   return targets;
 }

@@ -203,6 +203,11 @@ function retryAtForJob(
 const NON_RETRYABLE_SOCIAL_PUBLISH_ERROR_CODES =
   new Set([
     "META_IG_RECONCILIATION_REQUIRED",
+    "META_FB_RECONCILIATION_REQUIRED",
+    "META_PERMISSION_REQUIRED",
+    "META_CREDENTIAL_EXPIRED",
+    "META_LISTING_IMAGE_NOT_FOUND",
+    "META_LISTING_IMAGE_REQUIRED",
     "META_IG_PUBLISH_RESULT_AMBIGUOUS",
     "META_IG_OPERATION_STATE_INCOMPLETE",
     "META_IG_OPERATION_TYPE_MISMATCH",
@@ -251,6 +256,7 @@ function isNonRetryableSocialPublishErrorCode(
 
 export async function runSocialPublishWorker(
   input: {
+    onlyJob?: { id: string; userId: string };
     workerId:
       string;
 
@@ -316,6 +322,7 @@ export async function runSocialPublishWorker(
   const jobs =
     await claimDueSocialPublishJobs({
       workerId,
+      onlyJob: input.onlyJob,
 
       limit:
         input.limit,

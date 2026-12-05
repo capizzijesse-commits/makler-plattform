@@ -1,4 +1,5 @@
 ﻿import "server-only";
+import { isMetaImagePublishingEnabled } from "./social-publish-provider-gates.server";
 
 
 export const META_REQUIRED_SCOPES = [
@@ -291,12 +292,12 @@ export function buildMetaAuthorizeUrl(
     "code"
   );
 
-  url.searchParams.set(
-    "scope",
-    META_REQUIRED_SCOPES.join(
-      ","
-    )
-  );
+  const scopes: string[] = [...META_REQUIRED_SCOPES];
+  if (isMetaImagePublishingEnabled()) {
+    scopes.push("pages_manage_posts");
+    url.searchParams.set("auth_type", "rerequest");
+  }
+  url.searchParams.set("scope", scopes.join(","));
 
   return url.toString();
 }

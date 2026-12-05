@@ -1,4 +1,6 @@
 ﻿import "server-only";
+import { resolveMetaListingImage } from "./meta-listing-image.server";
+import { isMetaImagePublishingEnabled } from "./social-publish-provider-gates.server";
 
 import type {
   SocialPublishWorkerJob,
@@ -20,7 +22,7 @@ import {
 
 type MetaMediaItem = {
   type:
-    "video";
+    "video" | "image";
 
   url:
     string;
@@ -197,8 +199,7 @@ function parseMediaPayload(
 
 
   if (
-    item.type !==
-      "video"
+    item.type !== "video"
   ) {
 
     throw metaError(
@@ -240,8 +241,7 @@ function parseMediaPayload(
    * herunterladen können.
    */
   if (
-    parsed.protocol !==
-    "https:"
+    parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.port
   ) {
 
     throw metaError(
@@ -252,8 +252,7 @@ function parseMediaPayload(
 
 
   return {
-    type:
-      "video",
+    type: item.type,
 
     url:
       parsed.toString(),
@@ -262,46 +261,6 @@ function parseMediaPayload(
       item.shareToFeed !==
       false,
   };
-}
-
-
-function providerMessage(
-  payload:
-    unknown
-):
-  string {
-
-  if (
-    isRecord(
-      payload
-    ) &&
-    isRecord(
-      payload.error
-    )
-  ) {
-
-    const message =
-      payload.error
-        .message;
-
-
-    if (
-      typeof message ===
-        "string" &&
-      message.trim()
-    ) {
-
-      return message
-        .trim()
-        .slice(
-          0,
-          1000
-        );
-    }
-  }
-
-
-  return "Meta API request failed.";
 }
 
 
@@ -335,6 +294,13 @@ async function readJson(
   }
 }
 
+
+function metaResponseErrorCode(payload: unknown, status: number): string {
+  const error = isRecord(payload) && isRecord(payload.error) ? payload.error : null;
+  if (error?.code === 190) return "META_CREDENTIAL_EXPIRED";
+  if (error?.code === 10 || error?.code === 200) return "META_PERMISSION_REQUIRED";
+  return `META_HTTP_${status}`;
+}
 
 async function metaRequest(
   input: {
@@ -376,7 +342,6 @@ async function metaRequest(
       }
     );
 
-
   const payload =
     await readJson(
       response
@@ -388,10 +353,8 @@ async function metaRequest(
   ) {
 
     throw metaError(
-      `META_HTTP_${response.status}`,
-      providerMessage(
-        payload
-      )
+      metaResponseErrorCode(payload, response.status),
+      "Meta rejected the request. Check the account connection and permissions."
     );
   }
 
@@ -433,7 +396,7 @@ function wait(
 }
 
 
-async function createInstagramReelContainer(
+async function createInstagramContainer(
   input: {
     graphVersion:
       string;
@@ -444,14 +407,11 @@ async function createInstagramReelContainer(
     accessToken:
       string;
 
-    videoUrl:
-      string;
+    media: MetaMediaItem;
 
     caption:
       string;
 
-    shareToFeed:
-      boolean;
   }
 ):
   Promise<string> {
@@ -462,28 +422,18 @@ async function createInstagramReelContainer(
     );
 
 
-  url.searchParams.set(
-    "media_type",
-    "REELS"
-  );
-
-  url.searchParams.set(
-    "video_url",
-    input.videoUrl
-  );
+  if (input.media.type === "image") {
+    url.searchParams.set("image_url", input.media.url);
+  } else {
+    url.searchParams.set("media_type", "REELS");
+    url.searchParams.set("video_url", input.media.url);
+    url.searchParams.set("share_to_feed", String(input.media.shareToFeed));
+  }
 
   url.searchParams.set(
     "caption",
     input.caption
   );
-
-  url.searchParams.set(
-    "share_to_feed",
-    input.shareToFeed
-      ? "true"
-      : "false"
-  );
-
 
   const payload =
     await metaRequest({
@@ -636,7 +586,6 @@ async function publishInstagramContainer(
     input.containerId
   );
 
-
   const payload =
     await metaRequest({
       url,
@@ -655,6 +604,74 @@ async function publishInstagramContainer(
   );
 }
 
+
+async function readPermalink(version: string, id: string, token: string, field: "permalink" | "permalink_url") {
+  if (!/^\d+(?:_\d+)?$/.test(id)) return null;
+  try {
+    const url = new URL(`https://graph.facebook.com/${version}/${id}`);
+    url.searchParams.set("fields", field);
+    const result = await metaRequest({ url, accessToken: token, method: "GET" });
+    const link = typeof result[field] === "string" ? new URL(result[field]) : null;
+    return link?.protocol === "https:" &&
+      ["www.facebook.com", "facebook.com", "www.instagram.com", "instagram.com"].includes(link.hostname)
+      ? link.href : null;
+  } catch {
+    return null;
+  }
+}
+
+async function publishFacebookImage(
+  job: SocialPublishWorkerJob,
+  workerId: string,
+  version: string,
+  token: string,
+  resolveImage: () => Promise<string>,
+): Promise<SocialPublishExecutionResult> {
+  const operationType = "facebook_page_photo";
+  const save = async (operationState: string, externalPostId?: string) => {
+    const result = await setSocialPublishProviderOperation({
+      jobId: job.id, workerId, operationId: job.id, operationType,
+      operationState, externalPostId,
+    });
+    if (result.count !== 1) throw metaError("WORKER_LOCK_LOST", "Worker lost ownership of the Facebook job.");
+  };
+  if (job.providerOperationType === operationType &&
+      job.providerOperationState === "media_published" && job.externalPostId) {
+    return {
+      externalPostId: job.externalPostId,
+      externalPostUrl: await readPermalink(version, job.externalPostId, token, "permalink_url"),
+    };
+  }
+  if (job.providerOperationState || job.providerOperationId || job.providerOperationType) {
+    await save("reconciliation_required");
+    throw metaError("META_FB_RECONCILIATION_REQUIRED", "Facebook publication status must be checked before retrying.");
+  }
+
+  if (!/^\d+$/.test(job.externalAccountId)) throw metaError("META_FB_PAGE_ID_INVALID", "Invalid Facebook Page ID.");
+  const url = new URL(`https://graph.facebook.com/${version}/${job.externalAccountId}/photos`);
+  url.searchParams.set("url", await resolveImage());
+  url.searchParams.set("caption", job.caption);
+  url.searchParams.set("published", "true");
+  await save("publish_requested");
+
+  let postId: string;
+  try {
+    const result = await metaRequest({ url, accessToken: token, method: "POST" });
+    postId = requiredString(result.post_id ?? result.id, "META_FB_PHOTO_ID_MISSING");
+  } catch (error) {
+    if (isRecord(error) && (error.code === "META_PERMISSION_REQUIRED" || error.code === "META_CREDENTIAL_EXPIRED")) {
+      await save("publish_rejected");
+      throw error;
+    }
+    await save("reconciliation_required");
+    throw metaError("META_FB_RECONCILIATION_REQUIRED", "Check Facebook before retrying. The result could not be confirmed.");
+  }
+  await save("media_published", postId);
+  return {
+    externalPostId: postId,
+    externalPostUrl: await readPermalink(version, postId, token, "permalink_url"),
+  };
+}
 
 export async function executeMetaPublishJob(
   job:
@@ -748,29 +765,9 @@ export async function executeMetaPublishJob(
   }
 
 
-  /*
-   * Facebook Publishing bauen wir als
-   * separaten Schritt.
-   *
-   * V1 aktiviert bewusst zuerst den von
-   * Meta aktuell dokumentierten IG-Reel-Flow.
-   */
-  if (
-    job.channel ===
-    "facebook_page"
-  ) {
-
-    throw metaError(
-      "META_FACEBOOK_PUBLISH_NOT_IMPLEMENTED",
-      "Facebook Page publishing is not enabled in Meta Executor V1."
-    );
-  }
-
-
-  if (
-    job.channel !==
-    "instagram_business"
-  ) {
+  const isFacebook = job.channel === "facebook_page";
+  if (connection.provider !== "meta" || connection.channel !== job.channel ||
+      (!isFacebook && job.channel !== "instagram_business")) {
 
     throw metaError(
       "META_CHANNEL_UNSUPPORTED",
@@ -786,7 +783,7 @@ export async function executeMetaPublishJob(
 
     throw metaError(
       "META_ACCOUNT_MISMATCH",
-      "Instagram account does not match the publish job."
+      "The connected account does not match the publish job."
     );
   }
 
@@ -799,8 +796,7 @@ export async function executeMetaPublishJob(
    * externalParentId.
    */
   const pageId =
-    connection
-      .externalParentId;
+    isFacebook ? connection.externalAccountId : connection.externalParentId;
 
 
   if (!pageId) {
@@ -866,14 +862,20 @@ export async function executeMetaPublishJob(
   }
 
 
-  const media =
-    parseMediaPayload(
-      job.mediaPayload
-    );
+  const item = Array.isArray(job.mediaPayload) && job.mediaPayload.length === 1
+    ? job.mediaPayload[0] : null;
+  const imageRequested = isRecord(item) && item.type === "image";
+  if ((isFacebook || imageRequested) && !isMetaImagePublishingEnabled()) {
+    throw metaError("META_IMAGE_PUBLISHING_DISABLED", "Meta image publishing is disabled.");
+  }
+  const media = imageRequested ? null : parseMediaPayload(job.mediaPayload);
 
 
-  const graphVersion =
-    requiredGraphVersion();
+  if (isFacebook && !imageRequested) {
+    throw metaError("META_FB_IMAGE_REQUIRED", "Facebook requires one image.");
+  }
+
+  const graphVersion = requiredGraphVersion();
 
 
   /*
@@ -889,8 +891,13 @@ export async function executeMetaPublishJob(
     );
 
 
-  const operationType =
-    "instagram_reel_container";
+  const resolveImage = () => resolveMetaListingImage(job.userId, job.listingId, isRecord(item) ? item.imageId : null);
+  if (isFacebook) {
+    return publishFacebookImage(job, workerId, graphVersion, credential.accessToken, resolveImage);
+  }
+
+  const operationType = imageRequested
+    ? "instagram_image_container" : "instagram_reel_container";
 
 
   const existingOperationId =
@@ -944,7 +951,7 @@ export async function executeMetaPublishJob(
 
     throw metaError(
       "META_IG_OPERATION_TYPE_MISMATCH",
-      "Stored provider operation does not belong to the Instagram Reel flow."
+      "Stored provider operation does not belong to this Instagram format."
     );
   }
 
@@ -1009,7 +1016,7 @@ export async function executeMetaPublishJob(
         existingMediaId,
 
       externalPostUrl:
-        job.externalPostUrl,
+        job.externalPostUrl ?? await readPermalink(graphVersion, existingMediaId, credential.accessToken, "permalink"),
     };
   }
 
@@ -1095,7 +1102,7 @@ export async function executeMetaPublishJob(
   if (!containerId) {
 
     containerId =
-      await createInstagramReelContainer({
+      await createInstagramContainer({
         graphVersion,
 
         instagramAccountId:
@@ -1106,14 +1113,11 @@ export async function executeMetaPublishJob(
           credential
             .accessToken,
 
-        videoUrl:
-          media.url,
+        media: media ?? { type: "image", url: await resolveImage(), shareToFeed: false },
 
         caption:
           job.caption,
 
-        shareToFeed:
-          media.shareToFeed,
       });
 
 
@@ -1282,10 +1286,7 @@ export async function executeMetaPublishJob(
 
 
   return {
-    externalPostId:
-      mediaId,
-
-    externalPostUrl:
-      null,
+    externalPostId: mediaId,
+    externalPostUrl: await readPermalink(graphVersion, mediaId, credential.accessToken, "permalink"),
   };
 }
