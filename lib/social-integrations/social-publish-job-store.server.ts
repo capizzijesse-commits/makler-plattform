@@ -1231,6 +1231,7 @@ export async function recoverStaleSocialPublishJobs(
 
 export async function claimDueSocialPublishJobs(
   input: {
+    onlyJob?: { id: string; userId: string };
     workerId:
       string;
 
@@ -1291,14 +1292,13 @@ export async function claimDueSocialPublishJobs(
    * Vor jedem Claim verwaiste
    * processing-Locks freigeben.
    */
-  await recoverStaleSocialPublishJobs({
-    now,
-  });
+  if (!input.onlyJob) await recoverStaleSocialPublishJobs({ now });
 
 
   const candidates =
     await prisma.socialPublishJob.findMany({
       where: {
+        ...input.onlyJob,
         OR:
           enabledTargetWhere,
 
@@ -1387,6 +1387,7 @@ export async function claimDueSocialPublishJobs(
         where: {
           id:
             candidate.id,
+          userId: input.onlyJob?.userId,
 
           OR:
             enabledTargetWhere,

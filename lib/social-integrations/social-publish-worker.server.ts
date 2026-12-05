@@ -256,6 +256,7 @@ function isNonRetryableSocialPublishErrorCode(
 
 export async function runSocialPublishWorker(
   input: {
+    onlyJob?: { id: string; userId: string };
     workerId:
       string;
 
@@ -321,6 +322,7 @@ export async function runSocialPublishWorker(
   const jobs =
     await claimDueSocialPublishJobs({
       workerId,
+      onlyJob: input.onlyJob,
 
       limit:
         input.limit,

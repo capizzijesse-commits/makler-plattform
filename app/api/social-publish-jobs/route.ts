@@ -1,4 +1,6 @@
-﻿import { isSocialPublishWorkerEnabled } from "@/lib/social-integrations/social-publish-worker.server";
+﻿import { executeSocialPublishJob } from "@/lib/social-integrations/social-publish-dispatcher.server";
+import { runSocialPublishTrigger } from "@/lib/social-integrations/social-publish-trigger.server";
+import { isSocialPublishWorkerEnabled } from "@/lib/social-integrations/social-publish-worker.server";
 import { isMetaImagePublishingEnabled } from "@/lib/social-integrations/social-publish-provider-gates.server";
 import { findMetaListingImage } from "@/lib/social-integrations/meta-listing-image.server";
 import {
@@ -10,6 +12,7 @@ import {
 } from "@prisma/client";
 
 import {
+  after,
   NextRequest,
   NextResponse,
 } from "next/server";
@@ -842,6 +845,7 @@ export async function POST(
   let idempotencyKey:
     string |
     undefined;
+  let imageJob = false;
 
 
   try {
@@ -869,6 +873,7 @@ export async function POST(
         throw new Error("META_LISTING_IMAGE_NOT_FOUND");
       }
       mediaPayload = [{ type: "image", imageId }];
+      imageJob = true;
       idempotencyKey = createHash("sha256").update(
         JSON.stringify(["meta-image", user.id, connectionId, listingId, imageId, caption])
       ).digest("hex");
@@ -952,6 +957,21 @@ export async function POST(
         idempotencyKey,
       });
 
+
+    if (imageJob && !scheduledFor && job.provider === "meta") {
+      after(async () => {
+        try {
+          await runSocialPublishTrigger({
+            execute: executeSocialPublishJob,
+            limit: 1,
+            onlyJob: { id: job.id, userId: user.id },
+          });
+        } catch {
+          // The persisted queue remains available to the normal worker.
+          console.error("META_IMAGE_WORKER_TRIGGER_FAILED");
+        }
+      });
+    }
 
     const {
       idempotencyKey:

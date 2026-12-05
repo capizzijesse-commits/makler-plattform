@@ -22,7 +22,7 @@ Steps 3 and 4 above describe the authorised provider test. For a no-post review,
 ## Evidence and known limits
 
 - Historical commit `d0ea6e5` contained Facebook text publishing and rejected media. The previously inspected review deployment was CLI-sourced and returned no Git SHA. The existing successful photo videos have no verified mapping to a commit from this repository.
-- Image jobs use the existing queue and owned connections. The server resolves the R2 URL just before sending it to Meta. A repeated identical image request for the same account, listing, image and caption reuses the existing job. Confirm an ambiguous provider result before attempting any new publication.
+- Image jobs use the existing queue and owned connections. After confirmation, the guarded worker attempts only the new immediate job for the requesting customer. The ordinary worker can recover queued work. The server resolves the R2 URL just before sending it to Meta. Repeating an identical request for the same account, listing, image and caption reuses the existing job. Check an ambiguous provider result before attempting another publication.
 - Meta must be able to fetch the signed JPEG and return the media ID. A permalink lookup is best effort. Story access and external customer Reel approval remain outside this image release.
 - No live provider calls are required by the mock tests in `tests/meta-image-publishing.test.cjs`. Tenant isolation in those tests is simulated. An isolated two-account browser and database test is still required.
 
