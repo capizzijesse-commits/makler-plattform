@@ -1,0 +1,35 @@
+# Inserat AI Social · Meta reviewer guide
+
+App ID `4539723592971723`. Review baseline `b6998b38ce1ebf493760f66c4f3a8aaaf03c03f1` from [draft PR #5](https://github.com/capizzijesse-commits/makler-plattform/pull/5). The legal release is tracked separately in [draft PR #3](https://github.com/capizzijesse-commits/makler-plattform/pull/3).
+
+## Reviewer instructions
+
+1. Open the private, time-limited Vercel link supplied in the review form in a fresh browser. Use the dedicated Inserat AI Pro review account supplied through the private reviewer instructions. The shared link must reach Inserat AI's sign-in page without requiring a personal Vercel team account.
+2. After signing in, open Social Media Studio and go to **Kanäle** (Channels). Select **Facebook verbinden** (Connect Facebook) or **Instagram verbinden** (Connect Instagram). Both buttons use Facebook Login. In the Meta dialog grant the requested permissions and select the dedicated Facebook Page. Select its linked Instagram professional account if Meta displays the Instagram choice. Return to Inserat AI and confirm that both target labels are visible.
+3. From the cockpit, open a synthetic listing in Social Media Studio. Choose **Facebook** and select a stored JPEG image, up to 8 MB. Review the image and caption. Use the Facebook target selector to verify the dedicated Page. In an explicitly authorised publishing session, select **Auf Facebook veröffentlichen** and confirm. Wait for **Veröffentlicht** and open **Beitrag öffnen** when a permalink is returned.
+4. Repeat with a separate synthetic listing and choose **Instagram**. Select one stored JPEG, review the caption, verify the linked Instagram professional account, then select **Auf Instagram veröffentlichen** and confirm in an explicitly authorised publishing session. Check the published status and open the permalink if provided. This action creates an Instagram feed image.
+5. For the present no-post acceptance, use the saved videos for the final confirmation, publication status and platform readback. The browser workflow for this build remains pending. The authenticated dry-run route can check the connection, stored image and local credential without creating a job or contacting Meta. A dry run never produces an actual Meta post ID.
+
+## Permission evidence
+
+- **`pages_show_list`** · `01-oauth.mp4` and `01b-facebook-seitenauswahl.mp4` show authorisation and the Facebook Page selection. Confirm that the app then lists the selected Page.
+- **`pages_read_engagement`** · Associate the selected Page and the Facebook post readback in `02-facebook-fb-02.mp4`. The app uses this permission in the Page publishing flow and for the Page post readback. If the reviewer needs direct evidence of the API use, add a redacted readback trace for the same Page and post.
+- **`pages_manage_posts`** · `02-facebook-fb-02.mp4` shows the Page image publishing action and the resulting Facebook post.
+- **`instagram_basic`** · Associate the connected Instagram professional account shown after OAuth with the account in `03-instagram-ig-02.mp4`.
+- **`instagram_content_publish`** · `03-instagram-ig-02.mp4` shows the Instagram image workflow and actual feed post.
+
+These four recordings are retained. They document earlier authorised tests. The earlier review deployment was CLI-sourced and exposes no Git SHA, so the recordings do not attest the stated baseline commit.
+
+## Administrator checks before submission
+
+1. Verify that **Inserat-AI Social** is connected to the correct verified business. In the Meta dashboard confirm Advanced Access for the five permissions above. If the app is created or claimed by a business and handles third-party business assets, verify Tech Provider status separately. Meta lists all five of these permissions in its Tech Provider restrictions. [Meta App Review](https://developers.facebook.com/documentation/resp-plat-initiatives/individual-processes/app-review/submission-guide) · [Business Verification](https://developers.facebook.com/docs/resp-plat-initiatives/individual-processes/data-handling-questions/tutorial) · [Tech Provider requirements](https://developers.facebook.com/docs/development/release/tech-providers/)
+2. Under the active Facebook Login configuration, check the full review redirect URL `https://makler-plattform-env-meta-review-capizzijesse-commits-projects.vercel.app/api/social-connections/meta/oauth/callback`. Vercel records match the app ID, HTTPS callback and `test` mode. This does not confirm the app dashboard's live permission grants or a new callback transaction.
+3. Before assigning the review alias to a replacement build, validate that its runtime connects to the acceptance database and role, and verify that its media configuration cannot read production storage. Keep the review publishing gates off and retain Vercel Deployment Protection. Create a private, expiring share link for the verified commit and test it with the dedicated account in a fresh browser. The current alias returns HTTP 302 to protection in a session-free request.
+4. Resolve the review worker limitation before promising a publishing walkthrough on a deployed test build. The existing activation guard returns `NON_PRODUCTION_JOB` for `test` jobs. Keep this guard in place. The local acceptance harness invokes the underlying worker with all Graph calls intercepted. It proves the application flow with synthetic data and cannot authorise a deployed job. Configure and validate a review-only path before any real reviewer publishing is enabled.
+5. Obtain approval of the legal wording and publish it separately. Confirm HTTP 200 without login on CH and DE privacy and deletion pages. Put the approved public URL in **Data Deletion Instructions URL**. The current two privacy URLs return HTTP 200 and both deletion routes return HTTP 404. A deletion instructions page explains how a request is made. It is not a signed callback endpoint. [Meta data deletion guidance](https://developers.facebook.com/documentation/development/create-an-app/app-dashboard/data-deletion-callback)
+
+## V2 local evidence
+
+The test in `tests/meta-review-v2-postgres.cjs` creates a fresh loopback PostgreSQL database with synthetic fixtures and calls the real route handlers with separate session cookies. It checks foreign connection, listing and image rejection, encrypted separate credentials, shared-token revocation, same-request deduplication and Facebook timeout reconciliation. It runs the two no-post dry runs with the queue, worker and Meta gates disabled, then checks actual local job rows against simulated Facebook and Instagram responses. Its storage signer and Meta responses are simulated. The six existing mock cases cover the Reel regression, Meta error categories and the OAuth URL. No traffic goes to Meta in either suite.
+
+Run the suite from the checkout with an installed `embedded-postgres` runtime by setting `META_REVIEW_TEST_POSTGRES_RUNTIME` to its node_modules directory and running `node tests/meta-review-v2-postgres.cjs`. Run the mock suite with `node --test tests/meta-image-publishing.test.cjs`.
