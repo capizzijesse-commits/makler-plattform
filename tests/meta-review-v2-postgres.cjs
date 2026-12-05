@@ -207,11 +207,30 @@ async function run() {
     console.log("BLOCKED deployed test worker: the existing activation guard refuses test-environment jobs.");
   } finally {
     await prisma.$disconnect();
-    await db.stop();
+    const pid = Number(readFileSync(path.join(directory, "postmaster.pid"), "utf8").split(/\r?\n/)[0]);
+    let deadline;
+    try {
+      await Promise.race([
+        db.stop(),
+        new Promise((_, reject) => { deadline = setTimeout(() => reject(Error("PostgreSQL shutdown timed out")), 10_000); }),
+      ]);
+    } catch (error) {
+      // Some Windows runs terminate PostgreSQL without delivering the child exit event.
+      let gone = false;
+      if (Number.isInteger(pid) && pid > 0) {
+        try { process.kill(pid, 0); } catch (probe) { gone = probe.code === "ESRCH"; }
+      }
+      if (!gone) throw error;
+    } finally {
+      clearTimeout(deadline);
+    }
   }
 }
 
-run().catch(error => {
+run().then(() => {
+  // Windows can leave inherited taskkill pipes open after the fixture shuts down.
+  process.exit(0);
+}).catch(error => {
   console.error("Meta Review V2 local fixture failed:", error.message);
-  process.exitCode = 1;
+  process.exit(1);
 });
