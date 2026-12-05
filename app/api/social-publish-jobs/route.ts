@@ -1,4 +1,7 @@
-﻿import {
+﻿import { isSocialPublishWorkerEnabled } from "@/lib/social-integrations/social-publish-worker.server";
+import { isMetaImagePublishingEnabled } from "@/lib/social-integrations/social-publish-provider-gates.server";
+import { findMetaListingImage } from "@/lib/social-integrations/meta-listing-image.server";
+import {
   createHash,
 } from "node:crypto";
 
@@ -577,6 +580,7 @@ export async function GET(
 
         externalPublishing:
           false,
+        metaImagePublishing: isMetaImagePublishingEnabled() && isSocialPublishWorkerEnabled() && isQueueEnabled() && capabilities.canUsePublishingCenter,
       },
     })
   );
@@ -852,11 +856,23 @@ export async function POST(
         body.mediaPayload
       );
 
-    idempotencyKey =
-      scopedIdempotencyKey(
-        request,
-        user.id
-      );
+    idempotencyKey = scopedIdempotencyKey(request, user.id);
+    if (Array.isArray(mediaPayload) && mediaPayload.some(item =>
+      typeof item === "object" && item !== null && !Array.isArray(item) && "type" in item && item.type === "image"
+    )) {
+      const imageId = stringValue(body.imageId);
+      if (!isMetaImagePublishingEnabled() || !isSocialPublishWorkerEnabled() || body.confirmed !== true || !listingId ||
+          !imageId || caption.length > 2200 || mediaPayload.length !== 1) {
+        throw new Error("META_IMAGE_REQUEST_INVALID");
+      }
+      if (!(await findMetaListingImage(user.id, listingId, imageId))) {
+        throw new Error("META_LISTING_IMAGE_NOT_FOUND");
+      }
+      mediaPayload = [{ type: "image", imageId }];
+      idempotencyKey = createHash("sha256").update(
+        JSON.stringify(["meta-image", user.id, connectionId, listingId, imageId, caption])
+      ).digest("hex");
+    }
   }
   catch (
     error

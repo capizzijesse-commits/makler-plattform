@@ -9,6 +9,7 @@ import {
 } from "@/lib/inserat-ai-market";
 
 import MetaConnectionCard from "./MetaConnectionCard";
+import MetaImagePublish from "./MetaImagePublish";
 import LinkedInConnectionCard from "./LinkedInConnectionCard";
 import ReconciliationAlertCard from "./ReconciliationAlertCard";
 import PublishingCenterStatusCard from "./PublishingCenterStatusCard";
@@ -88,6 +89,7 @@ export default function SocialMediaPage() {
   const [imageAnalysis, setImageAnalysis] = useState("");
   const [selectedImages, setSelectedImages] = useState<File[]>([]);
   const [imagePreviews, setImagePreviews] = useState<string[]>([]);
+  const [listingImages, setListingImages] = useState<ListingImage[]>([]);
 const [sourceListingId, setSourceListingId] = useState<string | null>(
   null
 );
@@ -198,6 +200,7 @@ setSourceListingId(listingId);
       setStyleText(listing.style || "");
       setImageAnalysis(listing.imageAnalysis || "");
 
+      setListingImages(listing.images ?? []);
       const sortedImageUrls = [...(listing.images ?? [])]
         .sort((firstImage, secondImage) => {
           if (firstImage.isPrimary !== secondImage.isPrimary) {
@@ -1189,6 +1192,16 @@ className="rounded-3xl border border-amber-400/30 bg-gradient-to-br from-white/[
           Der Text passt sich automatisch an die gewählte Plattform an.
         </p>
       </div>
+
+      {sourceListingId && selectedPostImage &&
+        (platform === "Facebook" || platform === "Instagram") && (
+          <MetaImagePublish
+            listingId={sourceListingId}
+            imageId={listingImages.find(image => image.url === selectedPostImage)?.id}
+            caption={activeVariant.text}
+            platform={platform}
+          />
+      )}
 
       <div className="mt-5">
         <button
